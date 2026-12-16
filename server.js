@@ -1,9 +1,15 @@
 /**
- * Express API Server
+ * Express API Server + BullMQ Worker (Combined)
  * ─────────────────────────────────────────────────────────────
+ * WHY COMBINED: Personal use case mein ek hi service se API aur Worker
+ * dono chalane se deployment simple ho jata hai. Root directory ka
+ * jhanjhat kam, ek hi start command.
+ *
+ * TRADEOFF: Worker crash = API bhi down. Lekin Railway ka
+ * restartPolicyType: ON_FAILURE automatically restart kar dega.
+ *
  * Railway start command: node server.js
- * CORS locked to FRONTEND_URL. Helmet for security.
- * Health check at /health for Railway readiness probe.
+ * Root Directory: backend
  */
 import 'dotenv/config';
 import express from 'express';
@@ -11,6 +17,8 @@ import cors from 'cors';
 import helmet from 'helmet';
 import { logger, getCostStats } from './config/logger.js';
 import { AGENTS, SUPPORTED_COUNTRIES } from './config/constants.js';
+
+// ── Import Worker (yeh line worker ko start kar deti hai) ──
 import { pipelineQueue, singleAgentQueue } from './workers/agentOrchestrator.js';
 
 const app = express();
@@ -35,6 +43,7 @@ app.get('/health', (req, res) => {
     cost: getCostStats(),
     countries: SUPPORTED_COUNTRIES,
     agents: AGENTS,
+    mode: 'combined-api-worker',
   });
 });
 
@@ -55,7 +64,7 @@ app.post('/api/run-pipeline', async (req, res) => {
     if (!SUPPORTED_COUNTRIES.includes(country)) {
       return res.status(400).json({ error: `Unsupported country. Use: ${SUPPORTED_COUNTRIES.join(', ')}` });
     }
-    const count = Math.min(Math.max(Number(articleCount) || 1, 1), 10); // cap at 10 per run
+    const count = Math.min(Math.max(Number(articleCount) || 1, 1), 10);
 
     const job = await pipelineQueue.add(
       'full-pipeline',
@@ -176,4 +185,7 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Internal server error' });
 });
 
-app.listen(PORT, () => logger.info(`🌐 API server on port ${PORT}`));
+app.listen(PORT, () => {
+  logger.info(`🌐 API server on port ${PORT} (combined mode: API + Worker)`);
+  logger.info('🔧 BullMQ workers are running in the same process');
+});
